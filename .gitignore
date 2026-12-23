@@ -15,3 +15,5 @@ article/main.pdf
 article/main-thesis.pdf
 article-thesis.pdf
 *.wne
+
+src/gbdt_and_kumo_small_and_medium_classification/data/

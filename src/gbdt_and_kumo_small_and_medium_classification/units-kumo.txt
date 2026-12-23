@@ -1,0 +1,10 @@
+kumo__small__11
+kumo__small__22
+kumo__small__33
+kumo__small__44
+kumo__small__55
+kumo__medium__11
+kumo__medium__22
+kumo__medium__33
+kumo__medium__44
+kumo__medium__55

@@ -1,0 +1,14 @@
+[project]
+name = "kumo-tabred"
+version = "0.1.0"
+requires-python = ">=3.11,<3.13"
+dependencies = ["torch==2.7.1", "structured-data-models==0.3.0", "numpy", "pandas",
+  "scikit-learn", "lightgbm", "xgboost", "catboost", "optuna", "matplotlib"]
+
+[tool.uv.sources]
+torch = { index = "cu118" }
+
+[[tool.uv.index]]
+name = "cu118"
+url = "https://download.pytorch.org/whl/cu118"
+explicit = true
