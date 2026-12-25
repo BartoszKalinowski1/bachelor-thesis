@@ -1,0 +1,14 @@
+[project]
+name = "gbdt-sberbank"
+version = "0.1.0"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+  "catboost>=1.2",
+  "lightgbm>=4.3",
+  "numpy>=1.26",
+  "optuna>=3.6",
+  "pandas>=2.2",
+  "pyarrow>=15.0",
+  "scikit-learn>=1.4",
+  "xgboost>=2.0",
+]
