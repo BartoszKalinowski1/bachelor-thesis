@@ -26,88 +26,181 @@
   \pagestyle{empty}
 \fi
 
+\graphicspath{{../figures/}{figures/}}
+
 \begin{document}
 
 \begin{frontmatter}
 
-\title{Title of the article}
+\title{Robustness and Calibration of Tabular Foundation Models versus Gradient-Boosted Decision Trees under Data Corruptions}
 
-\author[wne]{First Author\corref{cor}}
-\ead{first.author@student.uw.edu.pl}
-\author[wne]{Second Author}
+\author[wne]{Tobiasz Mędrek\corref{cor}}
+\ead{t.medrek@student.uw.edu.pl} % TODO: zweryfikuj adres e-mail
+\author[wne]{Bartosz Kalinowski}
+\ead{b.kalinowski@student.uw.edu.pl} % TODO: zweryfikuj adres e-mail
 \cortext[cor]{Corresponding author.}
 \affiliation[wne]{organization={Faculty of Economic Sciences, University of Warsaw},
                   addressline={Długa 44/50}, postcode={00-241}, city={Warsaw}, country={Poland}}
 
 \begin{abstract}
-One paragraph, 150 to 250 words: the problem, what you did, the main quantitative result, and
-why it matters. No citations and no undefined abbreviations.
+Tabular foundation models (TFMs) have emerged as strong zero-shot alternatives to gradient-boosted decision trees (GBDTs), yet their reliability under real-world data quality issues remains poorly understood. We conduct a controlled empirical benchmark comparing Kumo Tabular against tuned CatBoost, LightGBM, and XGBoost on datasets from the TabReD suite under seven systematic context corruption mechanisms (MCAR, MAR, MNAR, numeric noise, scale errors, category noise, and label noise) at 0\%, 10\%, and 20\% severity levels. Under an identical limited-context regime (\texttt{context\_only}) on \texttt{sberbank-housing}, Kumo Tabular reduces clean RMSE by 5.87\% and MAE by 15.90\% relative to the strongest GBDT baseline (CatBoost), with the \texttt{medium (est=8)} configuration achieving the lowest mean degradation at 20\% corruption (+0.80\% vs.\ +2.13\% for CatBoost). However, this accuracy gain entails roughly four orders of magnitude higher inference latency. Crucially, while point-error degradation under scale errors appears modest (+1.68\%--2.11\%), empirical 90\% prediction interval coverage collapses from 87\%--96\% to 75.5\%--76.5\%, exposing a silent uncertainty failure mode. % TODO: Uzupełnij po domknięciu homecredit-default i SHAP.
 \end{abstract}
 
 \begin{keyword}
-forecasting \sep volatility \sep machine learning
-\JEL C53 \sep C58 \sep G17
+tabular foundation models \sep gradient-boosted decision trees \sep data corruption \sep uncertainty calibration \sep explainable AI
+\JEL C45 \sep C52 \sep C53 \sep C55
 \end{keyword}
 
 \end{frontmatter}
 
 \section{Introduction}
-State the problem, why it matters and to whom, what is missing in the literature, and your
-contribution. End with the structure of the paper. Cite in author--year style:
-\citet{bollerslev1986garch} introduced GARCH; long memory in realised volatility is captured
-parsimoniously by the HAR model \citep{corsi2009har}; pretrained time-series models such as
-Chronos \citep{ansari2024chronos} are a recent alternative.
+\label{sec:intro}
+
+Predictive modeling on tabular data underpins credit scoring, real-estate valuation, and risk management. For over a decade, gradient-boosted decision trees (GBDTs)---notably XGBoost, LightGBM, and CatBoost---have remained the dominant paradigm due to their strong accuracy, fast inference, and mature tooling. Recently, pre-trained tabular foundation models (TFMs) capable of zero-shot in-context learning have challenged this status quo by eliminating per-dataset hyperparameter tuning.
+
+Despite promising results on clean academic benchmarks, production tabular pipelines routinely suffer from missing values, measurement noise, unit-scaling mistakes, and corrupted labels. Existing evaluations rarely test whether TFMs retain their advantage when context tables are systematically degraded, nor whether their native uncertainty estimates remain calibrated under shift.
+
+This paper addresses this gap through a controlled benchmark comparing Kumo Tabular against tuned GBDTs across seven data corruption mechanisms. Our contributions are threefold:
+\begin{enumerate}
+  \item We evaluate clean accuracy, cross-seed stability, estimator scaling, and inference latency of Kumo Tabular versus tuned CatBoost, LightGBM, and XGBoost under a matched \texttt{context\_only} protocol.
+  \item We quantify robustness across seven corruption types at 10\% and 20\% severity, uncovering contrasting failure modes between tree ensembles and foundation models.
+  \item We analyze prediction interval calibration under corruption and examine whether post-hoc attributions (SHAP) can diagnose corrupted context records. % TODO: Doprecyzuj po zamknięciu SHAP.
+\end{enumerate}
+
+The remainder of the paper is organized as follows. Section~\ref{sec:lit} reviews related literature. Section~\ref{sec:data} describes the datasets and sampling protocol. Section~\ref{sec:method} details the models, corruption procedures, and evaluation metrics. Section~\ref{sec:results} presents the empirical findings, and Section~\ref{sec:conclusions} concludes.
 
 \section{Related literature}
-Organise by idea, not by paper. Close each strand by stating what it leaves open.
+\label{sec:lit}
+
+% TODO: Podmień references.bib i dodaj właściwe cytowania (\citep{...}).
+\paragraph{GBDTs and tabular foundation models.}
+Tree-based ensembles remain highly competitive on industrial tabular benchmarks characterized by temporal drift and heterogeneous feature distributions. In-context tabular models such as TabPFN and scalable architectures like Kumo Tabular shift computation from task-specific training to forward-pass inference, raising questions about accuracy--latency trade-offs.
+
+\paragraph{Robustness to tabular data corruptions.}
+Prior studies distinguish between missingness mechanisms (MCAR, MAR, MNAR) and measurement errors (additive noise, unit scaling, label noise). While split-based GBDT architectures are naturally invariant to monotonic feature transformations, context-based attention mechanisms may respond differently to extreme scale outliers.
+
+\paragraph{Uncertainty quantification and explainability.}
+Point accuracy alone is insufficient in economic and financial decision-making; reliable prediction intervals and feature attributions (SHAP) are critical for detecting silent model degradation when input quality deteriorates.
 
 \section{Data}
-Sources, sample period, frequency, cleaning steps, descriptive statistics. Say exactly how the
-data can be obtained; the repository must be able to rebuild every number from it.
+\label{sec:data}
+
+We draw our empirical tasks from the TabReD benchmark suite, which reflects temporally structured industrial datasets:
+\begin{itemize}
+  \item \textbf{\texttt{sberbank-housing} (regression):} Residential real-estate price prediction with numerical and categorical property and macroeconomic attributes.
+  \item \textbf{\texttt{homecredit-default} (classification):} Consumer credit default prediction with severe class imbalance and heterogeneous applicant features. % TODO: Dodaj liczbę obserwacji, cech i statystyki opisowe z prepare_data.py.
+\end{itemize}
+
+To ensure a fair comparison with Kumo Tabular's in-context window under the \texttt{context\_only} regime, we construct matched training contexts of $N_{\text{ctx}} = 10{,}000$ most recent observations (\texttt{recent} sampling mode) and evaluate on $N_{\text{test}} = 20{,}000$ held-out test records. Validation splits used for GBDT hyperparameter tuning remain uncorrupted (\texttt{CORRUPT\_VAL = False}). All scripts required to reproduce the splits are provided in the accompanying repository.
 
 \section{Methodology}
-Models, benchmarks, estimation, and the evaluation protocol: data splits, rolling or expanding
-windows, loss functions, statistical tests. Define all notation once:
+\label{sec:method}
+
+\subsection{Models and experimental regimes}
+We compare Kumo Tabular in zero-shot mode across backbone sizes (\texttt{small}, \texttt{medium}, \texttt{large}) and estimator counts ($\text{est} \in \{1, 2, 4, 8, 16\}$) against three tuned GBDT baselines: CatBoost, LightGBM, and XGBoost. Experiments are repeated across five random seeds ($\{11, 22, 33, 44, 55\}$) on ICM UW infrastructure (Tesla V100 GPUs on Rysy for Kumo Tabular; CPU nodes on Topola for GBDTs).
+
+\subsection{Corruption protocol}
+Starting from the clean baseline ($0\%$), we inject seven types of controlled corruptions into the context data at moderate ($10\%$) and severe ($20\%$) levels: missing completely at random (\texttt{mcar}), missing at random (\texttt{mar}), missing not at random (\texttt{mnar}), additive numeric perturbation (\texttt{numeric\_noise}), multiplicative unit distortion (\texttt{scale\_error}), random categorical replacement (\texttt{category\_noise}), and target perturbation (\texttt{label\_noise}). % TODO: Dopisz dokładne parametry korupcji z prepare_data.py / common.py.
+
+\subsection{Evaluation metrics}
+For regression, we evaluate RMSE, MAE, empirical coverage of nominal $90\%$ prediction intervals (\texttt{Cov.\ 90}), and wall-clock inference time. For classification, we report ROC-AUC and LogLoss. To compare sensitivity across models with different clean baselines, we define relative error degradation for model $m$, seed $s$, corruption type $c$, and level $\ell \in \{0.10, 0.20\}$ as:
 \begin{equation}
-  \sigma_t^2 = \omega + \alpha \varepsilon_{t-1}^2 + \beta \sigma_{t-1}^2 .
-  \label{eq:garch}
+  \Delta_{\text{rel}}(m, s, c, \ell) = \frac{\text{RMSE}_{m,s,c,\ell} - \text{RMSE}_{m,s,\text{clean}}}{\text{RMSE}_{m,s,\text{clean}}} \times 100\%.
+  \label{eq:rel_deg}
 \end{equation}
+% TODO: Dodaj opis procedury SHAP.
 
 \section{Results}
-Every table and figure is generated by code, referenced by number, and interpreted in the text.
-Table~\ref{tab:example} shows the expected format.
+\label{sec:results}
 
-\begin{table}[ht]
+This section reports results on \texttt{sberbank-housing} under the \texttt{context\_only} regime, averaged across five random seeds. % TODO: Rozszerz o homecredit-default oraz full_train.
+
+\subsection{Baseline performance and estimator ablation}
+On clean data, Kumo Tabular consistently outperforms all tuned GBDT baselines across both RMSE and MAE (Table~\ref{tab:sberbank_summary}). The best configuration, Kumo Tabular (\texttt{large, est=16}), achieves an RMSE of $0.2246 \pm 0.0006$ and an MAE of $0.1285$, representing a $5.87\%$ reduction in RMSE and a $15.90\%$ reduction in MAE relative to the strongest GBDT model, CatBoost ($0.2386 \pm 0.0011$ RMSE; $0.1528$ MAE). Even the single-estimator variant (\texttt{large, est=1}, $0.2292$ RMSE) surpasses CatBoost, XGBoost ($0.2395$), and LightGBM ($0.2400$).
+
+Increasing the number of Kumo estimators exhibits diminishing returns beyond \texttt{est=8} (Figure~\ref{fig:ablation}). Moving from \texttt{est=1} to \texttt{est=8} reduces clean RMSE from $0.2292$ to $0.2247$ and lowers cross-seed variance, whereas doubling to \texttt{est=16} improves RMSE by only $0.0001$ while nearly doubling prediction latency ($185.3\text{ s}$ to $368.4\text{ s}$). This accuracy advantage entails a steep computational trade-off: GBDT inference completes in $0.014$--$0.066\text{ s}$, roughly four orders of magnitude faster than Kumo.
+
+\begin{table}[htbp]
   \centering
-  \caption{Out-of-sample forecast accuracy (placeholder values).}
-  \label{tab:example}
-  \begin{tabular}{lcc}
-    \toprule
-    Model & QLIKE & MSE \\
-    \midrule
-    GARCH(1,1) & -- & -- \\
-    HAR-RV     & -- & -- \\
-    \bottomrule
-  \end{tabular}
-  \source{Illustrative layout only; no empirical estimates are reported.}
+  \caption{Clean baseline performance, inference time (s), and mean relative RMSE degradation (\%) at 10\% and 20\% corruption on \texttt{sberbank-housing} (\texttt{context\_only}, five seeds).}
+  \label{tab:sberbank_summary}
+  \resizebox{\linewidth}{!}{%
+    \IfFileExists{../figures/sberbank_summary_table.tex}%
+      {\input{../figures/sberbank_summary_table.tex}}%
+      {\input{figures/sberbank_summary_table.tex}}%
+  }
+  \source{Own elaboration based on TabReD benchmark experiments.}
 \end{table}
 
+\subsection{Sensitivity to context corruptions}
+Aggregated across all seven corruption types at the $20\%$ level, Kumo Tabular (\texttt{medium, est=8}) exhibits the lowest mean RMSE degradation ($+0.80\%$), followed by Kumo (\texttt{medium, est=16}, $+0.98\%$) and LightGBM ($+0.99\%$), whereas CatBoost ($+2.13\%$) and XGBoost ($+1.72\%$) degrade most severely (Table~\ref{tab:sberbank_summary}, Figure~\ref{fig:curves}). Notably, the \texttt{medium} Kumo backbone matches the clean accuracy of \texttt{large} while demonstrating consistently superior robustness to corrupted contexts ($+0.80\%$ vs.\ $+1.27\%$ mean degradation at $20\%$).
+
+Disaggregating by error type highlights distinct vulnerability profiles across model families (Figure~\ref{fig:heatmap}):
+\begin{itemize}
+  \item \textbf{Missing values (MCAR, MAR, MNAR):} Missingness is the dominant driver of degradation for CatBoost ($+2.81\%$ to $+4.23\%$), XGBoost ($+2.98\%$ to $+3.25\%$), and Kumo \texttt{large} ($+1.78\%$ to $+2.40\%$). By contrast, Kumo \texttt{medium (est=8)} remains highly resilient ($+0.40\%$ to $+0.76\%$).
+  \item \textbf{Numeric and scale errors:} LightGBM is nearly invariant to both \texttt{numeric\_noise} ($+0.17\%$) and \texttt{scale\_error} ($+0.12\%$), and XGBoost resists \texttt{numeric\_noise} ($+0.18\%$). Conversely, \texttt{scale\_error} induces pronounced degradation in CatBoost ($+3.20\%$), Kumo \texttt{medium} ($+2.11\%$), XGBoost ($+1.78\%$), and Kumo \texttt{large} ($+1.68\%$).
+  \item \textbf{Category and label noise:} Both perturbations cause minor RMSE shifts across all models ($-0.13\%$ to $+0.60\%$ at $20\%$), reflecting strong regularization against isolated categorical or target noise in this setting.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{sberbank_heatmap_20pct.pdf}
+  \caption{Mean relative RMSE degradation (\%) at the $20\%$ context corruption level by error type on \texttt{sberbank-housing}.}
+  \label{fig:heatmap}
+  \source{Own elaboration based on TabReD benchmark experiments.}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{sberbank_degradation_curves.pdf}
+  \caption{Relative RMSE degradation trajectories across $0\%$, $10\%$, and $20\%$ corruption levels (shaded bands denote $\pm 1$ standard deviation across seeds).}
+  \label{fig:curves}
+  \source{Own elaboration based on TabReD benchmark experiments.}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth]{sberbank_kumo_ablation.pdf}
+  \caption{Effect of estimator count (\texttt{est=1..16}) and backbone size on Kumo Tabular RMSE under clean and corrupted contexts.}
+  \label{fig:ablation}
+  \source{Own elaboration based on TabReD benchmark experiments.}
+\end{figure}
+
+\subsection{Prediction interval calibration under corruption}
+Evaluating the native $90\%$ prediction intervals of Kumo Tabular exposes a sharp disconnect between point accuracy and uncertainty reliability (Figure~\ref{fig:cov90}). On clean data, \texttt{large (est=16)} is over-conservative ($96.43\%$ coverage), while \texttt{medium (est=8)} slightly under-covers ($86.96\%$). Under missingness (MCAR, MAR, MNAR), both variants converge near $87.3\%$--$88.0\%$.
+
+The critical breakdown occurs under \texttt{scale\_error}: although point RMSE degrades by only $1.68\%$--$2.11\%$, empirical $90\%$ coverage drops to $76.52\%$ for \texttt{large} and $75.49\%$ for \texttt{medium}. Scale corruptions therefore silently compromise uncertainty quantification even when point metrics appear reassuring.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{sberbank_coverage90.pdf}
+  \caption{Empirical $90\%$ prediction interval coverage of Kumo Tabular on clean data versus $20\%$ context corruptions (dashed line indicates the $90\%$ nominal level).}
+  \label{fig:cov90}
+  \source{Own elaboration based on TabReD benchmark experiments.}
+\end{figure}
+
+% TODO: \subsection{Classification benchmark (homecredit-default)}
+% TODO: \subsection{Explainability and error detection (SHAP analysis)}
+
 \section{Conclusions}
-Main findings, limitations, practical implications, and directions for further research.
+\label{sec:conclusions}
+
+Our empirical comparison on \texttt{sberbank-housing} demonstrates that Kumo Tabular outperforms tuned GBDTs in clean accuracy under a matched context budget, with \texttt{medium (est=8)} offering the best Pareto balance across accuracy, corruption robustness, and compute cost. At the same time, GBDTs retain a decisive latency advantage, and LightGBM excels under numeric and scale perturbations. Most importantly, scale corruptions trigger severe miscalibration in Kumo's $90\%$ prediction intervals despite modest point-error increases, underscoring the need for explicit input-scale validation before deploying TFMs in risk-sensitive pipelines. % TODO: Rozszerz o homecredit-default, ograniczenia i dalsze kierunki badań.
 
 \section*{CRediT authorship contribution statement}
 \addcontentsline{toc}{section}{CRediT authorship contribution statement}
-\textbf{First Author:} Conceptualization, Methodology, Software, Writing -- original draft.
-\textbf{Second Author:} Data curation, Validation, Writing -- review and editing.
+\textbf{Tobiasz Mędrek:} Conceptualization, Methodology, Software, Investigation, Visualization, Writing -- original draft.
+\textbf{Bartosz Kalinowski:} Conceptualization, Methodology, Software, Data curation, Validation, Writing -- review and editing. % TODO: Dopasuj role według podziału z Bartkiem.
 
 \section*{Data and code availability}
 \addcontentsline{toc}{section}{Data and code availability}
-Code and instructions to reproduce all results: \url{https://github.com/ORGANISATION/REPOSITORY}.
+All code, SLURM job scripts, and instructions required to reproduce the results and figures are available at \url{https://github.com/BartoszKalinowski1/bachelor-thesis}.
 
 \section*{Declaration of generative AI in the writing process}
 \addcontentsline{toc}{section}{Declaration of generative AI in the writing process}
-State which tools were used and for what purpose, or that none were used.
+During the preparation of this work, the authors used large language models to assist with language editing, LaTeX formatting, and debugging of visualization scripts. After using these tools, the authors reviewed and edited the content as needed and take full responsibility for the content of the publication.
 
+\nocite{*} % TODO: Usuń po dodaniu właściwych cytowań w tekście i aktualizacji references.bib.
 \bibliographystyle{elsarticle-harv}
 \renewcommand{\bibsection}{\section*{\refname}\addcontentsline{toc}{section}{\refname}}
 \bibliography{\articlebibliography}
